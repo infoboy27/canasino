@@ -7,8 +7,8 @@
 
 | Área | Estado |
 |---|---|
-| Diseño de las 4 mesas (Bingo, Roulette, Domino, Poker) | Hecho y desplegado (vista previa) |
-| Lógica de juego y liquidación on-chain en devnet | Probada de punta a punta con jugadores custodiales (4/4 juegos) |
+| Diseño de las 3 mesas (Bingo, Roulette, Poker) | Hecho y desplegado (vista previa). Domino retirado del frontend el 2026-12-20 |
+| Lógica de juego y liquidación on-chain en devnet | Probada de punta a punta con jugadores custodiales (4/4 juegos, incluido Domino, ya retirado) |
 | **Jugar con wallet real, sin token de operador** | **No funciona todavía** (§3, P0-3) |
 | Aleatoriedad verificable (fairness-v2) | Escrita y probada, **no desplegada** (requiere el nodo Go, §3 P0-2) |
 | Seguridad / auditoría externa | Pendiente |
@@ -21,7 +21,7 @@ Hoy **producción es una vista previa** (apuestas pausadas). Eso es correcto: na
 | Pieza | Dónde | Versión |
 |---|---|---|
 | Cadena Canasino (chain 406, network 1) | Validador compartido de Canopy `casino.val-a.grad.dev.app.canopynetwork.org` | Devnet |
-| Plugin de la cadena | Validador de Canopy (auto-updater, repo `infoboy27/canopy`) | `plugin-python-v2026.277.1` (Roulette + Domino + Poker + ExpireRoom, **sin** fairness-v2) |
+| Plugin de la cadena | Validador de Canopy (auto-updater, repo `infoboy27/canopy`) | `plugin-python-v2026.277.1` (Roulette + Domino + Poker + ExpireRoom, **sin** fairness-v2). Domino sigue en el plugin por compatibilidad con bloques históricos; el frontend ya no lo usa |
 | Gameserver | VM `163.245.207.38`, contenedor `canasino-gameserver`, API pública `bingo.jfmcss.com` | rama `production-safe` (pre-fairness) |
 | Frontend | `canasino.org`, build estático en `~/canasino-ui-static/ui-dist` (nginx) | `main` de `infoboy27/canasino`, modo vista previa |
 | Operador del gameserver | `fb70ee0f20168be6d3a98f13dcbab09b1ea18c65` | 1000 CNPY de devnet |
@@ -43,8 +43,8 @@ Despliegue de plugin: tags `2026.<día-del-año>.<n>` **obligatorios** (ver `REL
 - Dueño: Canopy + ingeniería. Estado: abierto.
 
 ### P0-3. Los jugadores no pueden crear mesas ni ver sus cartas sin token de operador
-- Hoy el navegador llama `POST /rounds`, `/roulette/rounds`, `/domino/rounds`, `/poker/rounds` y `GET .../card`, `.../hand` con el token de operador. En producción ese token **no** va (ni debe ir) al navegador, así que esas llamadas devuelven 401.
-- **Cierre:** (1) un **"table keeper"** del lado del servidor que mantenga abiertas mesas (Bingo por sala, Roulette en ciclo continuo, mesas de Poker/Domino a demanda); (2) lecturas privadas (cartas, manos) autorizadas por wallet (grant firmado o sesión MAC), no por operador.
+- Hoy el navegador llama `POST /rounds`, `/roulette/rounds`, `/poker/rounds` y `GET .../card`, `.../hand` con el token de operador. En producción ese token **no** va (ni debe ir) al navegador, así que esas llamadas devuelven 401.
+- **Cierre:** (1) un **"table keeper"** del lado del servidor que mantenga abiertas mesas (Bingo por sala, Roulette en ciclo continuo, mesas de Poker a demanda); (2) lecturas privadas (cartas, manos) autorizadas por wallet (grant firmado o sesión MAC), no por operador.
 - Dueño: ingeniería. Estado: abierto.
 
 ### P0-4. La llave del operador está en texto plano en SQLite
@@ -75,7 +75,7 @@ Despliegue de plugin: tags `2026.<día-del-año>.<n>` **obligatorios** (ver `REL
 - [ ] `ADMIN_ADDRESSES` hardcodeado en el plugin (el operador es admin: puede acuñar con `MessageFaucet`). En mainnet: faucet fuera, admin = multisig/gobernanza.
 - [ ] Separar roles con llaves distintas: operador (firma rondas), tesorería (recibe rake), admin (solo emergencias).
 - [ ] Rate limiting y WAF (Cloudflare) delante de `bingo.jfmcss.com`; límites por IP/dirección en endpoints públicos.
-- [ ] Anti-colusión en Poker/Domino heads-up (chip dumping, multi-cuenta): límites, monitoreo.
+- [ ] Anti-colusión en Poker heads-up (chip dumping, multi-cuenta): límites, monitoreo.
 - [ ] Revisión de dependencias (`pip`, `npm`) y escaneo continuo.
 - [ ] Hardening del host: SSH solo por llave/tailscale, firewall, parches, sin servicios innecesarios.
 - [ ] Pruebas de carga y de caos (reinicios con rondas abiertas, validador caído).
@@ -106,11 +106,11 @@ Despliegue de plugin: tags `2026.<día-del-año>.<n>` **obligatorios** (ver `REL
 ## 7. Producto (P2)
 
 - [ ] Ajuste fino de animaciones con prueba humana (tiempos de bola, volteo de cartas, celebraciones).
-- [ ] Accesibilidad: lectores de pantalla, contraste, navegación por teclado en las 4 mesas.
+- [ ] Accesibilidad: lectores de pantalla, contraste, navegación por teclado en las 3 mesas.
 - [ ] Español (i18n) y copy final.
 - [ ] Onboarding de wallet (qué es FleetWallet, cómo fondear), FAQ de "provably fair" con verificación paso a paso.
 - [ ] Historial de jugadas y perfil; moderación del chat; soporte.
-- [ ] Derrotas de Domino/Bingo verificadas visualmente; pruebas en navegadores y dispositivos reales.
+- [ ] Derrotas de Bingo verificadas visualmente; pruebas en navegadores y dispositivos reales.
 
 ## 8. Crecimiento (en paralelo)
 

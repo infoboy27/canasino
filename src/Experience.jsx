@@ -13,7 +13,6 @@ import {
   getFleetBalance,
   hasFleet,
   joinBingoRound,
-  joinDominoTable,
   joinPokerTable,
   placeRouletteBet,
   restoreFleet,
@@ -39,18 +38,6 @@ import {
   registerRouletteBet,
 } from './lib/roulette'
 import {
-  addDominoOpponent,
-  botDominoMove,
-  getDominoHand,
-  getDominoProof,
-  getDominoRound,
-  getDominoRoundInfo,
-  openDominoRound,
-  openDominoSocket,
-  postDominoMove,
-  registerDominoJoin,
-} from './lib/domino'
-import {
   addPokerOpponent,
   botPokerAction,
   getPokerHand,
@@ -68,7 +55,6 @@ import './experience.css'
 const games = [
   { id: 'bingo', name: 'Bingo', category: 'Social', glyph: 'B', live: true, players: 'Table preview', description: 'Preview the community-room interface and its proposed proof flow.' },
   { id: 'poker', name: 'Poker', category: 'Table', glyph: '♠', live: true, players: 'Heads-up preview', description: 'Preview heads-up Hold’em and its replayable betting-action design.' },
-  { id: 'domino', name: 'Domino', category: 'Social', glyph: '••', live: true, players: 'Heads-up preview', description: 'Preview two-player block dominoes and its replayable move-log design.' },
   { id: 'pool', name: 'Pool', category: 'Skill', glyph: '8', live: false, players: 'Coming soon', description: 'Head-to-head skill matches with escrowed stakes.' },
   { id: 'roulette', name: 'Roulette', category: 'Table', glyph: '0', live: true, players: 'Wheel preview', description: 'Preview a European single-zero wheel and proposed commit-reveal flow.' },
   { id: 'crash', name: 'Crash', category: 'Originals', glyph: '↗', live: false, players: 'Coming soon', description: 'A fast Canasino Original built around transparent settlement.' },
@@ -169,7 +155,6 @@ function GameVisual({ game }) {
       <span className="cx-game-glyph">{game.glyph}</span>
       {game.id === 'bingo' && <><span className="bingo-ball ball-a">27</span><span className="bingo-ball ball-b">64</span><span className="bingo-ball ball-c">9</span></>}
       {game.id === 'poker' && <><span className="mini-card card-a">A♠</span><span className="mini-card card-b">K♦</span></>}
-      {game.id === 'domino' && <span className="domino-tile"><b>•••</b><i /><b>••</b></span>}
       {game.id === 'roulette' && <span className="roulette-wheel"><b>0</b></span>}
     </div>
   )
@@ -476,103 +461,6 @@ function WinMotes() {
   )
 }
 
-
-const PIP_POSITIONS = {
-  0: [],
-  1: [[1, 1]],
-  2: [[0, 0], [2, 2]],
-  3: [[0, 0], [1, 1], [2, 2]],
-  4: [[0, 0], [0, 2], [2, 0], [2, 2]],
-  5: [[0, 0], [0, 2], [1, 1], [2, 0], [2, 2]],
-  6: [[0, 0], [0, 2], [1, 0], [1, 2], [2, 0], [2, 2]],
-}
-
-function DominoPips({ value }) {
-  const dots = PIP_POSITIONS[value] || []
-  return (
-    <div className="dm-pips">
-      {Array.from({ length: 9 }).map((_, index) => {
-        const row = Math.floor(index / 3)
-        const col = index % 3
-        const on = dots.some(([r, c]) => r === row && c === col)
-        return <span className={on ? 'on' : ''} key={index} />
-      })}
-    </div>
-  )
-}
-
-// A bone tile: two halves split by a groove with a brass pin. Size comes from --tw so the
-// hand, the chain and the opponent's row can each scale it. A button when clickable.
-function DominoTile({ tile = null, faceDown = false, orientation = 'vertical', selected = false, playable = false,
-  disabled = false, dim = false, fresh = false, deal = null, onClick = null }) {
-  const cls = `dm-tile ${orientation} ${faceDown ? 'face-down' : ''} ${selected ? 'selected' : ''} ${playable ? 'is-playable' : ''} ${dim ? 'is-dim' : ''} ${fresh ? 'is-fresh' : ''} ${deal != null ? 'is-dealt' : ''}`
-  const style = deal != null ? /** @type {any} */ ({ '--deal': `${deal}s` }) : undefined
-  if (faceDown || !tile) return <div className={cls} style={style} role="img" aria-label="Face-down domino"><span className="dm-back-mark">C</span></div>
-  const [low, high] = tile
-  const body = <><div className="dm-half"><DominoPips value={low} /></div><i className="dm-groove" /><b className="dm-pin" /><div className="dm-half"><DominoPips value={high} /></div></>
-  if (!onClick) return <div className={cls} style={style} role="img" aria-label={`Domino ${low} and ${high}`}>{body}</div>
-  return (
-    <button type="button" className={cls} style={style} aria-label={`Domino ${low} and ${high}`} aria-pressed={Boolean(selected)} disabled={disabled} onClick={onClick}>
-      {body}
-    </button>
-  )
-}
-
-// The open end of the chain. It doubles as the drop target when a tile fits on both sides.
-function DominoEnd({ value, side, target = false, onPick = () => {} }) {
-  return (
-    <button type="button" className={`dm-end ${target ? 'is-target' : ''}`} disabled={!target} onClick={onPick}
-      aria-label={target ? `Play on the ${side} end (${value})` : `${side} end shows ${value}`}>
-      {value ?? '·'}
-    </button>
-  )
-}
-
-// Keeps the whole chain visible: it shrinks (down to a floor) instead of scrolling away.
-function DominoChain({ tiles, ends, targets = [], onPick }) {
-  const wrap = useRef(null)
-  const line = useRef(null)
-  const [scale, setScale] = useState(1)
-  useEffect(() => {
-    const fit = () => {
-      if (!wrap.current || !line.current) return
-      const avail = wrap.current.clientWidth - 16
-      const need = line.current.scrollWidth
-      setScale(need > avail ? Math.max(0.42, avail / need) : 1)
-    }
-    fit()
-    if (typeof ResizeObserver === 'undefined') return undefined
-    const ro = new ResizeObserver(fit)
-    if (wrap.current) ro.observe(wrap.current)
-    if (line.current) ro.observe(line.current)
-    return () => ro.disconnect()
-  }, [tiles.length])
-  return (
-    <div className="dm-chain-wrap" ref={wrap}>
-      <div className="dm-chain" ref={line} style={{ transform: `scale(${scale})` }}>
-        {ends != null && <DominoEnd side="left" value={ends[0]} target={targets.includes('left')} onPick={() => onPick('left')} />}
-        <div className="dm-chain-tiles">
-          {tiles.map(({ id, tile }, index) => (
-            <DominoTile key={id} tile={tile} orientation={tile[0] === tile[1] ? 'vertical' : 'horizontal'} fresh={index === tiles.length - 1} />
-          ))}
-        </div>
-        {ends != null && <DominoEnd side="right" value={ends[1]} target={targets.includes('right')} onPick={() => onPick('right')} />}
-      </div>
-    </div>
-  )
-}
-
-// The stock: shows how many tiles are left, and becomes the draw button when you have no play.
-function Boneyard({ count, canDraw, canPass, onDraw }) {
-  const active = canDraw || canPass
-  return (
-    <button type="button" className={`dm-boneyard ${active ? 'is-active' : ''}`} disabled={!active} onClick={onDraw}
-      aria-label={canDraw ? `Draw a tile (${count} left)` : canPass ? 'Pass' : `${count ?? '—'} tiles in the boneyard`}>
-      <span className="dm-stack" aria-hidden="true"><i /><i /><i /></span>
-      <span className="dm-boneyard-text"><b>{count ?? '—'}</b><small>{canDraw ? 'Draw' : canPass ? 'Pass' : 'Boneyard'}</small></span>
-    </button>
-  )
-}
 
 const SUIT_SYMBOL = { s: '♠', h: '♥', d: '♦', c: '♣' }
 const SUIT_NAME = { s: 'spades', h: 'hearts', d: 'diamonds', c: 'clubs' }
@@ -1354,557 +1242,6 @@ function RouletteRoom({ account, onConnect, walletBalance, refreshBalance = () =
   )
 }
 
-// Rebuild the line of tiles on the table (visual left-to-right) from the
-// public move log. Each tile is oriented [innerPipTowardLeftEnd, ...] so the
-// numbers read continuously along the chain.
-function reconstructDominoBoard(moves) {
-  const tiles = []
-  let n = 0
-  let left = null
-  let right = null
-  for (const move of moves || []) {
-    if (move.action !== 'play' || !Array.isArray(move.tile)) continue
-    const [a, b] = move.tile
-    if (tiles.length === 0) {
-      tiles.push({ id: `m${n}`, tile: [a, b] })
-      left = a
-      right = b
-      n += 1
-      continue
-    }
-    if (move.end === 'left') {
-      const outer = a === left ? b : a
-      tiles.unshift({ id: `m${n}`, tile: [outer, left] })
-      left = outer
-    } else {
-      const outer = a === right ? b : a
-      tiles.push({ id: `m${n}`, tile: [right, outer] })
-      right = outer
-    }
-    n += 1
-  }
-  return tiles
-}
-
-function legalDominoEnds(tile, ends) {
-  if (!ends) return ['none']
-  const [left, right] = ends
-  const [a, b] = tile
-  const outs = []
-  if (a === left || b === left) outs.push('left')
-  if (a === right || b === right) outs.push('right')
-  return outs
-}
-
-function DominoRoom({ account, onConnect, refreshBalance = () => {} }) {
-  const [mode, setMode] = useState('lobby') // lobby -> waiting -> playing -> settled
-  const [roundId, setRoundId] = useState(null)
-  const [roundInfo, setRoundInfo] = useState(null)
-  const [mySeat, setMySeat] = useState(null)
-  const [, setPlayers] = useState([])
-  const [botAddress, setBotAddress] = useState(null)
-  const [myHand, setMyHand] = useState([])
-  const [ends, setEnds] = useState(null)
-  const [boardTiles, setBoardTiles] = useState([])
-  const [turn, setTurn] = useState(null)
-  const [boneyardRemaining, setBoneyardRemaining] = useState(null)
-  const [handSizes, setHandSizes] = useState([7, 7])
-  const [houseRival, setHouseRival] = useState(false) // devnet: the service can seat the house as your opponent
-  const [houseSeated, setHouseSeated] = useState(false)
-  const [showStep, setShowStep] = useState(0) // 0 last tile just landed -> 1 result announced
-  const [joinInput, setJoinInput] = useState('')
-  const [phase, setPhase] = useState('idle')
-  const [error, setError] = useState('')
-  const [txHash, setTxHash] = useState('')
-  const [selectedTile, setSelectedTile] = useState(null)
-  const [result, setResult] = useState(null)
-  const [proof, setProof] = useState(null)
-  const socketRef = useRef(null)
-
-  useEffect(() => {
-    let alive = true
-    getCapabilities().then((c) => { if (alive) setHouseRival(Boolean(c?.houseRival)) }).catch(() => null)
-    return () => { alive = false }
-  }, [])
-
-  useEffect(() => {
-    if (mode !== 'waiting' || !roundId) return undefined
-    const id = window.setInterval(() => {
-      getDominoRound(roundId).then((status) => {
-        if (status.players.length === 2) {
-          setPlayers(status.players)
-          setMode('playing')
-        }
-      }).catch(() => null)
-    }, 2000)
-    return () => window.clearInterval(id)
-  }, [mode, roundId])
-
-  // The game WS is operator-gated, so a browser can't subscribe to it (403).
-  // Poll the round for turn/ends/boneyard and settlement while a table is live.
-  useEffect(() => {
-    if (mode !== 'playing' || !roundId) return undefined
-    const id = window.setInterval(() => {
-      getDominoRound(roundId).then((status) => {
-        if (status.turn != null) setTurn(status.turn)
-        if (status.ends !== undefined) setEnds(status.ends ?? null)
-        if (status.boneyardRemaining != null) setBoneyardRemaining(status.boneyardRemaining)
-        if (Array.isArray(status.handSizes)) setHandSizes(status.handSizes)
-        if (Array.isArray(status.moves)) setBoardTiles(reconstructDominoBoard(status.moves))
-        if (status.status === 'settled') {
-          // submitMove / the bot effect carry the rich settle result (address
-          // payouts); this only flips the view if that response was lost.
-          getDominoProof(roundId).then((p) => {
-            setProof(p)
-            if (Array.isArray(p.moves)) setBoardTiles(reconstructDominoBoard(p.moves))
-            setResult((prev) => prev || {
-              winners: (p.winners || []).map((s) => status.players?.[s]).filter(Boolean),
-              reason: p.reason, payouts: {},
-            })
-          }).catch(() => null)
-          setMode('settled')
-        }
-      }).catch(() => null)
-    }, 2000)
-    return () => window.clearInterval(id)
-  }, [mode, roundId])
-
-  // The table creator (seat 0) joins before an opponent exists, so their hand
-  // is not dealt until the second player triggers prepare_outcome. Fetch it
-  // once the table is live, retrying while the entropy window finalizes -- the
-  // 2nd join holds the manager lock through that wait, so a fetch here can 425
-  // OR time out; either way, keep trying.
-  useEffect(() => {
-    if (mode !== 'playing' || !roundId || !account || myHand.length > 0) return undefined
-    let cancelled = false
-    ;(async () => {
-      for (let attempt = 0; attempt < 60 && !cancelled; attempt++) {
-        try {
-          const hand = await getDominoHand(roundId, account.address)
-          if (Array.isArray(hand.hand) && hand.hand.length > 0) { if (!cancelled) setMyHand(hand.hand); return }
-        } catch { /* 425 or timeout while the entropy window finalizes */ }
-        await new Promise((r) => setTimeout(r, 3000))
-      }
-    })()
-    return () => { cancelled = true }
-  }, [mode, roundId, account, myHand.length])
-
-  // Practice opponent: when it is the bot's turn, play the first legal tile,
-  // drawing/passing as the rules require. Local valueless stacks only.
-  const botBusy = useRef(false)
-  useEffect(() => {
-    if (mode !== 'playing' || !roundId || !botAddress) return undefined
-    if (turn == null || turn === mySeat || botBusy.current) return undefined
-    botBusy.current = true
-    let cancelled = false
-    ;(async () => {
-      try {
-        await new Promise((r) => setTimeout(r, 700))
-        let boneyard = boneyardRemaining ?? 0
-        for (let guard = 0; guard < 30 && !cancelled; guard++) {
-          let hand
-          try { ({ hand } = await getDominoHand(roundId, botAddress, { operator: true })) }
-          catch { await new Promise((r) => setTimeout(r, 2000)); continue }
-          const playable = hand.find((tile) => (ends == null) || legalDominoEnds(tile, ends).length > 0)
-          let resp
-          if (playable) {
-            const outs = ends == null ? ['none'] : legalDominoEnds(playable, ends)
-            resp = await botDominoMove(roundId, botAddress, 'play', playable, outs[0] === 'none' ? undefined : outs[0])
-          } else if (boneyard > 0) {
-            await botDominoMove(roundId, botAddress, 'draw')
-            boneyard -= 1
-            continue
-          } else {
-            resp = await botDominoMove(roundId, botAddress, 'pass')
-          }
-          if (resp?.settled && !cancelled) {
-            setResult(resp.settled)
-            setMode('settled')
-            getDominoProof(roundId).then(setProof).catch(() => null)
-          }
-          return
-        }
-      } catch (err) {
-        if (!cancelled) setError(err?.message || 'The practice opponent could not move.')
-      } finally {
-        botBusy.current = false
-      }
-    })()
-    return () => { cancelled = true; botBusy.current = false }
-  }, [mode, roundId, botAddress, turn, mySeat, ends, boneyardRemaining])
-
-  useEffect(() => {
-    if ((mode !== 'playing' && mode !== 'settled') || !roundId) return undefined
-    let ws
-    try {
-      ws = openDominoSocket(roundId)
-      socketRef.current = ws
-      ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data)
-          if (msg.type === 'state') {
-            if (msg.players) setPlayers(msg.players)
-            setTurn(msg.turn)
-            setEnds(msg.ends)
-            setBoneyardRemaining(msg.boneyardRemaining)
-          }
-          if (msg.type === 'move') {
-            setTurn(msg.nextTurn)
-            setEnds(msg.endsAfter)
-            getDominoRound(roundId)
-              .then((s) => {
-                if (Array.isArray(s.moves)) setBoardTiles(reconstructDominoBoard(s.moves))
-                if (Array.isArray(s.handSizes)) setHandSizes(s.handSizes)
-              })
-              .catch(() => null)
-          }
-          if (msg.type === 'settled') {
-            setMode('settled')
-            setResult(msg)
-            getDominoProof(roundId).then((p) => {
-              setProof(p)
-              if (Array.isArray(p.moves)) setBoardTiles(reconstructDominoBoard(p.moves))
-            }).catch(() => null)
-          }
-        } catch {
-          // Ignore malformed socket frames.
-        }
-      }
-    } catch {
-      setError('Could not connect to the table socket.')
-    }
-    return () => { ws?.close(); socketRef.current = null }
-  }, [mode, roundId])
-
-  async function performJoin(rid, info, { expectHand = false } = {}) {
-    if (!account) { onConnect(); return false }
-    try {
-      await assertCanAfford(account.address, info.entryFee + 10000, 'this table')
-      setPhase('awaiting-signature')
-      const signed = await joinDominoTable({
-        roundId: rid, amount: info.entryFee, rpcUrl: info.rpcUrl, chainId: info.chainId, networkId: info.networkId,
-      })
-      setTxHash(signed?.txHash || '')
-      setPhase('submitted')
-      await registerPatiently(() => registerDominoJoin(rid, account.address, signed?.txHash))
-      // One signature now authorizes every move at this table; if it's
-      // declined, moves fall back to signing individually.
-      await openMoveSession('domino', rid, account)
-      // Only the second player can expect a hand right away; the creator's
-      // hand is dealt later and picked up by the mode==='playing' effect.
-      if (expectHand) {
-        for (let attempt = 0; attempt < 40; attempt++) {
-          try { const hand = await getDominoHand(rid, account.address); setMyHand(hand.hand); break }
-          catch (hErr) { if (hErr?.status !== 425) throw hErr; await new Promise((r) => setTimeout(r, 3000)) }
-        }
-      }
-      setPhase('confirmed')
-      return true
-    } catch (err) {
-      if (err?.code === WALLET_METHOD_MISSING || err?.message === WALLET_METHOD_MISSING) {
-        setError('This FleetWallet build does not expose canopy_signAndSubmit for join_domino yet.')
-      } else {
-        setError(err?.message || 'Could not join the table.')
-      }
-      setPhase('round-ready')
-      return false
-    }
-  }
-
-  async function handleCreateTable() {
-    setError('')
-    try {
-      const created = await openDominoRound(account)
-      const rid = created.roundId
-      const info = await getDominoRoundInfo(rid)
-      const infoObj = {
-        entryFee: wireAmount(info.entryFee), rakeBps: wireAmount(info.rakeBps),
-        chainId: wireAmount(info.chainId), networkId: wireAmount(info.networkId), rpcUrl: info.rpcUrl,
-      }
-      setRoundId(rid); setRoundInfo(infoObj); setBoardTiles([]); setMyHand([]); setEnds(null); setPhase('round-ready')
-      const ok = await performJoin(rid, infoObj)
-      if (ok) { setMySeat(0); setPlayers([account.address]); setMode('waiting') }
-    } catch (err) {
-      setError(`Could not open a table: ${err.message}`)
-    }
-  }
-
-  async function handleAddOpponent() {
-    setError('')
-    if (houseRival) {
-      try { await seatHouseRival('domino', roundId, account); setHouseSeated(true) }
-      catch (err) { setError(err?.message || 'The house could not take the seat.') }
-      return
-    }
-    const mine = account.address.toLowerCase()
-    try {
-      const seated = await addDominoOpponent(roundId)
-      setBotAddress(String(seated.player).toLowerCase())
-    } catch {
-      // The custodial seat is still settling server-side (the join call holds
-      // the lock through the entropy wait and can outrun the HTTP timeout).
-      // Recover the bot address from the round's player list.
-      for (let i = 0; i < 30; i++) {
-        try {
-          const rnd = await getDominoRound(roundId)
-          const other = (rnd.players || []).map((p) => p.toLowerCase()).find((p) => p !== mine)
-          if (other) { setBotAddress(other); return }
-        } catch { /* keep polling */ }
-        await new Promise((r) => setTimeout(r, 2000))
-      }
-      setError('The practice opponent is taking longer than expected to seat. Refresh and retry.')
-    }
-  }
-
-  async function handleJoinTable() {
-    const rid = joinInput.trim()
-    if (!rid) return
-    setError('')
-    try {
-      const info = await getDominoRoundInfo(rid)
-      const infoObj = {
-        entryFee: wireAmount(info.entryFee), rakeBps: wireAmount(info.rakeBps),
-        chainId: wireAmount(info.chainId), networkId: wireAmount(info.networkId), rpcUrl: info.rpcUrl,
-      }
-      setRoundId(rid); setRoundInfo(infoObj); setBoardTiles([]); setMyHand([]); setEnds(null); setPhase('round-ready')
-      const ok = await performJoin(rid, infoObj, { expectHand: true })
-      if (ok) { setMySeat(1); setMode('playing') }
-    } catch (err) {
-      setError(err?.message || 'Could not find that table.')
-    }
-  }
-
-  async function submitMove(action, tile, end) {
-    setError('')
-    try {
-      // The signed move binds the current sequence + prior-state hash.
-      const { actionContext } = await getDominoRound(roundId)
-      const resp = await postDominoMove(roundId, account.address, actionContext, action, tile, end)
-      if (action === 'play') {
-        setMyHand((hand) => hand.filter((t) => !(t[0] === tile[0] && t[1] === tile[1])))
-      } else if (action === 'draw') {
-        const hand = await getDominoHand(roundId, account.address)
-        setMyHand(hand.hand)
-      }
-      setSelectedTile(null)
-      // Reflect the turn handoff immediately; the poll would catch up anyway.
-      getDominoRound(roundId).then((s) => {
-        if (s.turn != null) setTurn(s.turn)
-        setEnds(s.ends ?? null)
-        if (s.boneyardRemaining != null) setBoneyardRemaining(s.boneyardRemaining)
-        if (Array.isArray(s.handSizes)) setHandSizes(s.handSizes)
-        if (Array.isArray(s.moves)) setBoardTiles(reconstructDominoBoard(s.moves))
-      }).catch(() => null)
-      if (resp.settled) {
-        setMode('settled')
-        setResult(resp.settled)
-        getDominoProof(roundId).then(setProof).catch(() => null)
-      }
-    } catch (err) {
-      setError(err?.message || 'That move was not accepted.')
-    }
-  }
-
-  function handleTileClick(tile) {
-    if (mode !== 'playing' || turn !== mySeat) return
-    const outs = legalDominoEnds(tile, ends)
-    if (outs.length === 0) return
-    if (outs.length === 1) {
-      submitMove('play', tile, outs[0] === 'none' ? undefined : outs[0])
-    } else {
-      setSelectedTile(tile)
-    }
-  }
-
-  const oppSeat = mySeat === 0 ? 1 : 0
-  const seat = mySeat ?? 0
-  const myTurn = mode === 'playing' && turn === mySeat
-  const hasLegalPlay = myHand.some((t) => legalDominoEnds(t, ends).length > 0)
-  const canDraw = myTurn && !hasLegalPlay && (boneyardRemaining ?? 0) > 0
-  const canPass = myTurn && !hasLegalPlay && boneyardRemaining === 0
-  const endTargets = selectedTile ? legalDominoEnds(selectedTile, ends).filter((e) => e !== 'none') : []
-  const winnerSeats = useMemo(() => {
-    if (Array.isArray(proof?.winners)) return proof.winners
-    const mine = (account?.address || '').toLowerCase()
-    return (result?.winners || []).map((addr) => (String(addr).toLowerCase() === mine ? mySeat : 1 - (mySeat ?? 0)))
-  }, [proof?.winners, result?.winners, account?.address, mySeat])
-  const handOver = mode === 'settled' && showStep >= 1
-  const iWon = handOver && winnerSeats.includes(seat) && winnerSeats.length === 1
-  const split = handOver && winnerSeats.length > 1
-  const emptied = (proof?.reason ?? result?.reason) === 'emptied_hand'
-  const myPayout = result && account ? result.payouts?.[account.address] : null
-  const myNet = myPayout != null && roundInfo ? myPayout - roundInfo.entryFee : null
-  const won = iWon && (myNet == null || myNet > 0)
-  const shownNet = useCountUp(myNet != null && myNet > 0 ? myNet : 0, won && myNet != null)
-
-  // Brief beat between the last tile and the announcement.
-  useEffect(() => {
-    if (mode !== 'settled') { setShowStep(0); return undefined }
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setShowStep(1); return undefined }
-    const t = window.setTimeout(() => setShowStep(1), 900)
-    return () => window.clearTimeout(t)
-  }, [mode])
-
-  // Header balance follows the table: after the entry leaves and after the payout lands.
-  const refreshRef = useRef(refreshBalance)
-  refreshRef.current = refreshBalance
-  useEffect(() => { if (phase === 'confirmed' || handOver) refreshRef.current() }, [phase, handOver])
-
-  function resetTable() {
-    socketRef.current?.close()
-    setMode('lobby'); setRoundId(null); setRoundInfo(null); setMySeat(null); setPlayers([]); setBotAddress(null)
-    setMyHand([]); setEnds(null); setBoardTiles([]); setTurn(null); setBoneyardRemaining(null); setHandSizes([7, 7]); setHouseSeated(false)
-    setPhase('idle'); setError(''); setTxHash(''); setSelectedTile(null); setResult(null); setProof(null)
-    setShowStep(0); setJoinInput('')
-  }
-
-  return (
-    <section className="cx-live-room dm-room" id="rooms">
-      <div className="room-ambient ambient-one" />
-      <div className="room-ambient ambient-two" />
-
-      <div className="cx-room-main">
-        <div className="cx-room-heading">
-          <div>
-            <span className="cx-eyebrow"><StatusDot online={!WAGERING_PAUSED} /> DOMINO · {WAGERING_PAUSED ? 'READ-ONLY PREVIEW' : 'LIVE TABLE'}</span>
-            <h1>Heads-up at the <em>table.</em></h1>
-            <p>Classic block dominoes, two players. The operator commits to a hidden seed before the table opens; the plugin only ever trusts a move log it can replay and verify itself.</p>
-          </div>
-        </div>
-
-        {mode === 'lobby' && (
-          <div className="dm-lobby">
-            <div className="control-section">
-              <span className="control-label">CREATE A TABLE</span>
-              <p>Open a new heads-up table and share its ID with an opponent.</p>
-              <button className="cx-gold-button" onClick={handleCreateTable} disabled={WAGERING_PAUSED}><span>{WAGERING_PAUSED ? 'Unavailable during audit' : account ? 'Create table' : 'Connect FleetWallet'}</span><b>→</b></button>
-            </div>
-            <div className="control-section">
-              <span className="control-label">JOIN A TABLE</span>
-              <p>Paste the table ID your opponent shared with you.</p>
-              <div className="dm-join-row">
-                <input aria-label="Domino table ID" value={joinInput} onChange={(event) => setJoinInput(event.target.value)} placeholder="Table ID" />
-                <button className="cx-gold-button" onClick={handleJoinTable} disabled={WAGERING_PAUSED || !joinInput.trim()}><span>{WAGERING_PAUSED ? 'Unavailable during audit' : account ? 'Join table' : 'Connect FleetWallet'}</span><b>→</b></button>
-              </div>
-            </div>
-            {error && <p className="error-copy">{error}</p>}
-          </div>
-        )}
-
-        {mode !== 'lobby' && (
-          <div className="cx-room-layout dm-layout">
-            <div className={`cx-game-stage dm-stage ${won ? 'is-win' : ''}`}>
-              {won && <WinMotes />}
-              <div className="dm-table">
-                <div className="pk-rail" aria-hidden="true" />
-
-                <TableSeat
-                  side="top" className="dm-seat" name="Opponent"
-                  stack={mode === 'waiting' ? 'Seat open' : `${handSizes[oppSeat]} tile${handSizes[oppSeat] === 1 ? '' : 's'}`}
-                  isTurn={mode === 'playing' && turn === oppSeat}
-                  winner={handOver && winnerSeats.includes(oppSeat)}
-                  badge={handOver && winnerSeats.includes(oppSeat) ? (emptied ? 'Dominoes!' : 'Lowest count') : ''}
-                >
-                  {mode === 'waiting'
-                    ? <><span className="dm-slot" /><span className="dm-slot" /></>
-                    : Array.from({ length: handSizes[oppSeat] }).map((_, index) => (
-                      <DominoTile key={index} faceDown orientation="vertical" deal={0.04 * index} />
-                    ))}
-                </TableSeat>
-
-                <div className="dm-center">
-                  {mode === 'waiting' ? (
-                    <div className="pk-waiting">
-                      <span className="pk-street">WAITING FOR AN OPPONENT</span>
-                      <p>Share this table ID: <code>{roundId}</code></p>
-                      {(houseRival || PRACTICE_OPPONENT) && mySeat === 0 && !botAddress && !houseSeated && (
-                        <button className="cx-gold-button" onClick={handleAddOpponent}><span>{houseRival ? 'Play against the house' : 'Add practice opponent'}</span><b>→</b></button>
-                      )}
-                      {(botAddress || houseSeated) && <p className="pk-dealing">{houseSeated ? 'The house took the seat' : 'Practice opponent seated'} — dealing…</p>}
-                    </div>
-                  ) : (
-                    <>
-                      <div className="dm-status-row">
-                        <span className="pk-street">
-                          {mode === 'settled' ? (emptied ? 'DOMINOES' : 'TABLE BLOCKED') : myTurn ? 'YOUR MOVE' : "OPPONENT'S MOVE"}
-                        </span>
-                        <Boneyard count={boneyardRemaining} canDraw={canDraw} canPass={canPass}
-                          onDraw={() => submitMove(canDraw ? 'draw' : 'pass')} />
-                      </div>
-                      {boardTiles.length === 0
-                        ? <p className="dm-board-hint">{myTurn ? 'The table is empty — play any tile to open it.' : 'The table is empty — waiting for the opening tile.'}</p>
-                        : <DominoChain tiles={boardTiles} ends={ends} targets={endTargets}
-                          onPick={(end) => selectedTile && submitMove('play', selectedTile, end)} />}
-                      {selectedTile && <p className="dm-pick-hint">Choose an end for {selectedTile[0]}|{selectedTile[1]} — or tap the tile again to cancel.</p>}
-                    </>
-                  )}
-                </div>
-
-                <TableSeat
-                  side="bottom" className="dm-seat" name="You" you
-                  stack={mode === 'waiting' ? `${cnpy(roundInfo?.entryFee || 0)} CNPY entry` : `${myHand.length} tile${myHand.length === 1 ? '' : 's'}`}
-                  isTurn={myTurn} winner={handOver && winnerSeats.includes(seat)}
-                  badge={handOver && winnerSeats.includes(seat) ? (emptied ? 'Dominoes!' : 'Lowest count') : ''}
-                >
-                  {myHand.map((tile, index) => {
-                    const playable = myTurn && legalDominoEnds(tile, ends).length > 0
-                    const isSelected = Boolean(selectedTile && selectedTile[0] === tile[0] && selectedTile[1] === tile[1])
-                    return (
-                      <DominoTile
-                        key={`${tile[0]}-${tile[1]}`} tile={tile} orientation="vertical" deal={0.05 * index}
-                        selected={isSelected} playable={playable} dim={myTurn && !playable}
-                        disabled={!myTurn || !playable}
-                        onClick={() => (isSelected ? setSelectedTile(null) : handleTileClick(tile))}
-                      />
-                    )
-                  })}
-                  {mode === 'waiting' && !myHand.length && <><span className="dm-slot" /><span className="dm-slot" /></>}
-                </TableSeat>
-              </div>
-
-              {handOver && (
-                <div className={`pk-outcome ${won ? 'is-win' : ''}`} role="status">
-                  <strong>
-                    {split ? 'Split decision'
-                      : iWon ? (emptied ? 'Dominoes! You emptied your hand' : 'Table blocked — you hold the lowest count')
-                      : (emptied ? 'Opponent emptied their hand' : 'Table blocked — opponent holds the lowest count')}
-                  </strong>
-                  <button className="cx-gold-button" onClick={resetTable}><span>New table</span><b>→</b></button>
-                </div>
-              )}
-            </div>
-
-            <div className="round-side dm-side">
-              <TxStatus phase={phase} error={error} txHash={txHash} />
-              {handOver && result && (
-                <div className={`result-card ${won ? 'is-win' : ''}`}>
-                  <span className="cx-eyebrow">ROUND RESULT</span>
-                  <strong>{won ? 'You won' : split ? 'Split decision' : 'No luck this game'}</strong>
-                  {won && myNet != null && <span className="rw-win-amount">+{cnpyShort(shownNet)} <small>CNPY</small></span>}
-                  <p>{emptied ? 'Hand emptied' : 'Table blocked'} · {won ? 'Profit after rake, paid on-chain.' : 'Better luck at the next table.'}</p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {roundId && (
-          <div className="cx-proof-strip">
-            <div><span className="proof-icon" aria-hidden="true">◇</span><span><small>ROUND PROOF DATA</small><strong>Table {roundId.slice(0, 12)}…</strong></span></div>
-            <div><small>ENTRY</small><strong>{roundInfo ? `${cnpy(roundInfo.entryFee)} CNPY` : '—'}</strong></div>
-            <div><small>CHAIN</small><strong>{roundInfo?.chainId || 'Dynamic'}</strong></div>
-            <div><small>RAKE</small><strong>{roundInfo?.rakeBps ? `${roundInfo.rakeBps / 100}%` : '—'}</strong></div>
-            <button onClick={() => getDominoProof(roundId).then(setProof).catch(() => null)}>Refresh proof</button>
-          </div>
-        )}
-        {roundId && <TableIdentifier roundId={roundId} />}
-        <ProofCommitment proof={proof} />
-        {proof?.seed && <p className="rw-seed-reveal">Seed revealed: <code>{proof.seed}</code> — anyone can replay the {proof.moves?.length || 0}-move log against it and confirm the winner themselves.</p>}
-      </div>
-    </section>
-  )
-}
-
 const POKER_EMPTY_TABLE = {
   turn: null, street: null, board: [], pot: 0,
   streetContributed: [0, 0], stacks: [0, 0], folded: [false, false], allIn: [false, false], finished: false,
@@ -2054,8 +1391,7 @@ function PokerRoom({ account, onConnect, refreshBalance = () => {} }) {
             // The broadcast carries just enough for a live turn indicator;
             // the authoritative streetContributed/stacks/folded snapshot
             // (needed for the call-amount and stack display) is re-fetched
-            // right after, same trust model as Domino re-fetching a hand
-            // after a draw.
+            // right after.
             getPokerRound(roundId).then(applyTable).catch(() => null)
           }
           if (msg.type === 'settled') {
@@ -2280,7 +1616,7 @@ function PokerRoom({ account, onConnect, refreshBalance = () => {} }) {
         </div>
 
         {mode === 'lobby' && (
-          <div className="dm-lobby">
+          <div className="tl-lobby">
             <div className="control-section">
               <span className="control-label">CREATE A TABLE</span>
               <p>Open a new heads-up table and share its ID with an opponent.</p>
@@ -2289,7 +1625,7 @@ function PokerRoom({ account, onConnect, refreshBalance = () => {} }) {
             <div className="control-section">
               <span className="control-label">JOIN A TABLE</span>
               <p>Paste the table ID your opponent shared with you.</p>
-              <div className="dm-join-row">
+              <div className="tl-join-row">
                 <input aria-label="Poker table ID" value={joinInput} onChange={(event) => setJoinInput(event.target.value)} placeholder="Table ID" />
                 <button className="cx-gold-button" onClick={handleJoinTable} disabled={WAGERING_PAUSED || !joinInput.trim()}><span>{WAGERING_PAUSED ? 'Unavailable during audit' : account ? 'Join table' : 'Connect FleetWallet'}</span><b>→</b></button>
               </div>
@@ -2499,7 +1835,7 @@ function Games({ onPlay }) {
     <section className="cx-games" id="games">
       <div className="cx-section-heading">
         <div><span className="cx-eyebrow">THE CANASINO FLOOR</span><h2>Games designed to feel <em>alive.</em></h2></div>
-        <p>Explore Bingo, Poker, Domino and Roulette table previews. Wagering is paused; Pool and Crash are coming soon.</p>
+        <p>Explore Bingo, Poker and Roulette table previews. Wagering is paused; Pool and Crash are coming soon.</p>
       </div>
       <div className="cx-filter-row" role="group" aria-label="Game categories">{categories.map((item) => <button className={filter === item ? 'active' : ''} aria-pressed={filter === item} onClick={() => setFilter(item)} key={item}>{item}</button>)}</div>
       <div className="cx-games-grid">{filtered.map((game) => <GameCard key={game.id} game={game} onPlay={onPlay} />)}</div>
@@ -2510,8 +1846,8 @@ function Games({ onPlay }) {
 const ROADMAP_PHASES = [
   {
     status: 'shipped',
-    title: 'Roulette, Domino, Poker — built end to end',
-    body: 'Game logic, on-chain economics, server and table UI for all three, each settled from an on-chain commit-reveal round.',
+    title: 'Roulette and Poker — built end to end',
+    body: 'Game logic, on-chain economics, server and table UI for both, each settled from an on-chain commit-reveal round.',
   },
   {
     status: 'progress',
@@ -2673,7 +2009,7 @@ export default function Experience() {
   }
 
   function play(game) {
-    if (!['bingo', 'roulette', 'domino', 'poker'].includes(game.id)) return
+    if (!['bingo', 'roulette', 'poker'].includes(game.id)) return
     setView(game.id)
     setActive('rooms')
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -2703,7 +2039,7 @@ export default function Experience() {
         <header className="cx-header">
           <button className="mobile-brand" aria-label="Canasino home" onClick={() => navigate('home')}><Logo /></button>
           <div className="desktop-header-brand"><Logo /></div>
-          <div className="cx-header-center"><button className={view === 'casino' ? 'active' : ''} onClick={() => navigate('home')}>Casino</button><button className={view === 'bingo' ? 'active' : ''} onClick={() => play(games[0])}>Bingo Preview <StatusDot online={false} /></button><button className={view === 'roulette' ? 'active' : ''} onClick={() => play(games.find((game) => game.id === 'roulette'))}>Roulette Preview <StatusDot online={false} /></button><button className={view === 'domino' ? 'active' : ''} onClick={() => play(games.find((game) => game.id === 'domino'))}>Domino Preview <StatusDot online={false} /></button><button className={view === 'poker' ? 'active' : ''} onClick={() => play(games.find((game) => game.id === 'poker'))}>Poker Preview <StatusDot online={false} /></button><button onClick={() => navigate('fairness')}>Fairness</button></div>
+          <div className="cx-header-center"><button className={view === 'casino' ? 'active' : ''} onClick={() => navigate('home')}>Casino</button><button className={view === 'bingo' ? 'active' : ''} onClick={() => play(games[0])}>Bingo Preview <StatusDot online={false} /></button><button className={view === 'roulette' ? 'active' : ''} onClick={() => play(games.find((game) => game.id === 'roulette'))}>Roulette Preview <StatusDot online={false} /></button><button className={view === 'poker' ? 'active' : ''} onClick={() => play(games.find((game) => game.id === 'poker'))}>Poker Preview <StatusDot online={false} /></button><button onClick={() => navigate('fairness')}>Fairness</button></div>
           <WalletButton account={account} balance={balance} onConnect={connect} onDisconnect={disconnect} connecting={walletState === 'connecting'} />
         </header>
 
@@ -2715,8 +2051,6 @@ export default function Experience() {
             <LiveRoom key={account?.address || 'guest'} account={account} onConnect={connect} walletBalance={balance} refreshBalance={refreshBalance} />
           ) : view === 'roulette' ? (
             <RouletteRoom key={account?.address || 'guest'} account={account} onConnect={connect} walletBalance={balance} refreshBalance={refreshBalance} />
-          ) : view === 'domino' ? (
-            <DominoRoom key={account?.address || 'guest'} account={account} onConnect={connect} refreshBalance={refreshBalance} />
           ) : view === 'poker' ? (
             <PokerRoom key={account?.address || 'guest'} account={account} onConnect={connect} refreshBalance={refreshBalance} />
           ) : (

@@ -80,9 +80,9 @@ export async function jsonPublicPost(path, body, { timeoutMs = 10000 } = {}) {
   } finally { clearTimeout(timer) }
 }
 
-const WALLET_POST = /^(?:\/(?:rounds\/[a-f0-9]{16}|(?:roulette|domino|poker)\/rounds\/[a-f0-9]{16})\/register|\/domino\/rounds\/[a-f0-9]{16}\/move|\/poker\/rounds\/[a-f0-9]{16}\/action|\/(?:domino|poker)\/rounds\/[a-f0-9]{16}\/session|\/rounds\/[a-f0-9]{16}\/session|\/(?:domino|poker)\/rounds|\/(?:domino|poker)\/rounds\/[a-f0-9]{16}\/bot)$/i
-const SESSION_GET = /^\/(?:rounds\/[a-f0-9]{16}\/card|(?:domino|poker)\/rounds\/[a-f0-9]{16}\/hand)\?/i
-const SESSION_POST = /^\/(?:domino|poker)\/rounds\/[a-f0-9]{16}\/(?:move|action)$/i
+const WALLET_POST = /^(?:\/(?:rounds\/[a-f0-9]{16}|(?:roulette|poker)\/rounds\/[a-f0-9]{16})\/register|\/poker\/rounds\/[a-f0-9]{16}\/action|\/poker\/rounds\/[a-f0-9]{16}\/session|\/rounds\/[a-f0-9]{16}\/session|\/poker\/rounds|\/poker\/rounds\/[a-f0-9]{16}\/bot)$/i
+const SESSION_GET = /^\/(?:rounds\/[a-f0-9]{16}\/card|poker\/rounds\/[a-f0-9]{16}\/hand)\?/i
+const SESSION_POST = /^\/poker\/rounds\/[a-f0-9]{16}\/action$/i
 
 // A per-table move session (one wallet signature per table) authenticates a
 // turn-based move with an HMAC over the request body instead of a fresh grant.
@@ -113,7 +113,7 @@ export async function jsonSessionPost(path, body, sessionId, mac, { timeoutMs = 
   } finally { clearTimeout(timer) }
 }
 
-// Read YOUR OWN private state (bingo card, domino hand, poker hole cards): authenticated
+// Read YOUR OWN private state (bingo card, poker hole cards): authenticated
 // by the table session's HMAC over {address, round, kind}, never by an operator token.
 export async function jsonSessionGet(path, sessionId, mac, { timeoutMs = 10000 } = {}) {
   requireWagering()
@@ -162,7 +162,7 @@ export async function jsonWalletPost(path, body, grant, { timeoutMs = 10000 } = 
   } finally { clearTimeout(timer) }
 }
 
-// Operator-scoped writes (round open/settle, custodial domino/poker join). In a
+// Operator-scoped writes (round open/settle, custodial poker join). In a
 // production build this is a hard stub -- the backend's OperatorBoundary would
 // reject an unauthenticated browser anyway, and the operator bearer must never
 // ship to end users. A local valueless stack sets VITE_WAGERING_ENABLED and
@@ -171,7 +171,7 @@ export async function jsonWalletPost(path, body, grant, { timeoutMs = 10000 } = 
 const OPERATOR_TOKEN = String(import.meta.env?.VITE_OPERATOR_TOKEN ?? '')
 
 // A local valueless stack with an operator token can seat a custodial
-// "practice opponent" so heads-up games (Domino/Poker) are playable solo.
+// "practice opponent" so heads-up Poker is playable solo.
 // This is impossible in a production build -- no operator token ships -- and
 // is additionally opt-in via VITE_ALLOW_PRACTICE_OPPONENT.
 export const PRACTICE_OPPONENT =
