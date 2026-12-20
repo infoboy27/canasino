@@ -17,8 +17,9 @@ for (const [width,height] of [[1920,1080],[1440,900],[1366,768],[768,1024],[390,
     await page.setViewportSize({width,height})
     await page.goto('/')
     await expect(page.getByText('Wagering paused · Preview available')).toBeVisible()
-    await expect(page.getByText(/Bingo Live|Roulette Live|Domino Live|Poker Live/)).toHaveCount(0)
-    for(const game of ['Bingo','Poker','Domino','Roulette']) {
+    await expect(page.getByText(/Bingo Live|Roulette Live|Poker Live/)).toHaveCount(0)
+    await expect(page.getByText(/domino/i)).toHaveCount(0)
+    for(const game of ['Bingo','Poker','Roulette']) {
       await page.locator('.cx-game-card').filter({has:page.getByRole('heading',{name:game,exact:true})}).getByRole('button').click()
       await expect(page.locator('.cx-live-room')).toBeVisible()
       const dimensions = await page.evaluate(()=>({inner:innerWidth,scroll:document.documentElement.scrollWidth}))
@@ -51,7 +52,7 @@ test('wallet absent, fairness navigation, paused operations and mobile dialog', 
 
 test('accessibility: landing and all preview tables', async ({page}) => {
   await page.goto('/')
-  for(const game of [null,'Bingo','Poker','Domino','Roulette']) {
+  for(const game of [null,'Bingo','Poker','Roulette']) {
     if(game) await page.locator('.cx-game-card').filter({has:page.getByRole('heading',{name:game,exact:true})}).getByRole('button').click()
     const scan=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()
     expect(scan.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))).toEqual([])

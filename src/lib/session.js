@@ -11,7 +11,7 @@
 import { jsonWalletPost } from './api.js'
 import { canonicalBytes, requestWalletGrant } from './auth.js'
 
-const SCOPE = { domino: 'domino_move', poker: 'poker_action', bingo: 'bingo_read' }
+const SCOPE = { poker: 'poker_action', bingo: 'bingo_read' }
 const sessionPath = (game, roundId) => (game === 'bingo'
   ? `/rounds/${encodeURIComponent(roundId)}/session`
   : `/${game}/rounds/${encodeURIComponent(roundId)}/session`)
